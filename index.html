@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Local Website • 5 Modules</title>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <div class="logo" aria-hidden="true">⌂</div>
+        <div>
+            <div class="brand-title">Local Website</div>
+            <div class="brand-subtitle">Offline • 5 Modules • LocalStorage</div>
+        </div>
+    </div>
+
+    <nav class="nav" aria-label="Primary">
+        <a href="#/dashboard" data-route="dashboard">Dashboard</a>
+        <a href="#/notes" data-route="notes">Notes</a>
+        <a href="#/tasks" data-route="tasks">Tasks</a>
+        <a href="#/gallery" data-route="gallery">Gallery</a>
+        <a href="#/contact" data-route="contact">Contact</a>
+    </nav>
+</header>
+
+<main class="container">
+    <section id="view" class="card" aria-live="polite"></section>
+</main>
+
+<footer class="footer">
+    <span>Tip: This site runs locally. Just open <code>index.html</code>.</span>
+</footer>
+
+<!-- Modal (Gallery) -->
+<div class="modal" id="modal" aria-hidden="true" role="dialog" aria-label="Image viewer">
+    <div class="modal-backdrop" data-close="true"></div>
+    <div class="modal-content">
+        <button class="icon-btn" id="modalClose" aria-label="Close">✕</button>
+        <img id="modalImg" alt="Selected image" />
+        <div class="muted" id="modalCaption"></div>
+    </div>
+</div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
