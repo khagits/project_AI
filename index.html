@@ -3,46 +3,39 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <title>Local Website • 5 Modules</title>
-    <link rel="stylesheet" href="assets/style.css">
+    <title>QA Hub • Bug Tracker + Test Management</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <header class="topbar">
     <div class="brand">
-        <div class="logo" aria-hidden="true">⌂</div>
+        <div class="logo">QA</div>
         <div>
-            <div class="brand-title">Local Website</div>
-            <div class="brand-subtitle">Offline • 5 Modules • LocalStorage</div>
+            <div class="title">QA Hub</div>
+            <div class="subtitle">Bug Tracker • Test Cases • Runs • Mapping • Prompt Lab</div>
         </div>
     </div>
 
-    <nav class="nav" aria-label="Primary">
-        <a href="#/dashboard" data-route="dashboard">Dashboard</a>
-        <a href="#/notes" data-route="notes">Notes</a>
-        <a href="#/tasks" data-route="tasks">Tasks</a>
-        <a href="#/gallery" data-route="gallery">Gallery</a>
-        <a href="#/contact" data-route="contact">Contact</a>
+    <nav class="nav">
+        <a href="#/bugs" data-route="bugs">Bug Tracker</a>
+        <a href="#/cases" data-route="cases">Test Cases</a>
+        <a href="#/runs" data-route="runs">Test Run Checklist</a>
+        <a href="#/map" data-route="map">Req ↔ Tests Mapper</a>
+        <a href="#/prompts" data-route="prompts">AI Prompt Lab</a>
     </nav>
+
+    <div class="authbar">
+        <span id="who" class="muted"></span>
+        <button class="btn" id="logoutBtn" style="display:none;">Logout</button>
+    </div>
 </header>
 
 <main class="container">
-    <section id="view" class="card" aria-live="polite"></section>
+    <section id="authView" class="card"></section>
+    <section id="appView" class="card" style="display:none;"></section>
 </main>
 
-<footer class="footer">
-    <span>Tip: This site runs locally. Just open <code>index.html</code>.</span>
-</footer>
-
-<!-- Modal (Gallery) -->
-<div class="modal" id="modal" aria-hidden="true" role="dialog" aria-label="Image viewer">
-    <div class="modal-backdrop" data-close="true"></div>
-    <div class="modal-content">
-        <button class="icon-btn" id="modalClose" aria-label="Close">✕</button>
-        <img id="modalImg" alt="Selected image" />
-        <div class="muted" id="modalCaption"></div>
-    </div>
-</div>
-
-<script src="assets/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

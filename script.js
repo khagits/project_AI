@@ -1,634 +1,845 @@
-/* Local Website • 5 modules
-   - Simple hash router
-   - Notes + Tasks + Contact stored in localStorage
-*/
+// ===================== CONFIG =====================
+const SUPABASE_URL = "PASTE_YOUR_SUPABASE_URL";
+const SUPABASE_ANON_KEY = "PASTE_YOUR_SUPABASE_ANON_KEY";
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const store = {
-    get(key, fallback) {
-        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
-        catch { return fallback; }
-    },
-    set(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
-};
+// ===================== HELPERS =====================
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const esc = (v) => String(v ?? "")
+    .replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;").replaceAll("'","&#039;");
 
-const KEYS = {
-    notes: "lw_notes_v1",
-    tasks: "lw_tasks_v1",
-    inbox: "lw_contact_inbox_v1"
-};
-
-function uid() {
-    return Math.random().toString(16).slice(2) + Date.now().toString(16);
-}
-function nowISO() { return new Date().toISOString(); }
-function fmtDate(iso) {
-    try { return new Date(iso).toLocaleString(); } catch { return iso; }
+function setActive(route){
+    $$(".nav a").forEach(a => a.classList.toggle("active", a.dataset.route === route));
 }
 
-const view = $("#view");
-
-/* ---------------- Router ---------------- */
-const routes = {
-    dashboard: renderDashboard,
-    notes: renderNotes,
-    tasks: renderTasks,
-    gallery: renderGallery,
-    contact: renderContact
-};
-
-function getRoute() {
-    const hash = location.hash || "#/dashboard";
-    const m = hash.match(/^#\/([a-zA-Z0-9_-]+)/);
-    return (m?.[1] || "dashboard").toLowerCase();
+function route(){
+    const m = (location.hash || "#/bugs").match(/^#\/(\w+)/);
+    return (m?.[1] || "bugs").toLowerCase();
 }
 
-function setActiveNav(route) {
-    $$(".nav a").forEach(a => {
-        a.classList.toggle("active", a.dataset.route === route);
-    });
+function mustAuthUI(){
+    $("#authView").style.display = "block";
+    $("#appView").style.display = "none";
 }
 
-function navigate() {
-    const route = getRoute();
-    setActiveNav(route);
-    (routes[route] || renderDashboard)();
+function showAppUI(){
+    $("#authView").style.display = "none";
+    $("#appView").style.display = "block";
 }
 
-window.addEventListener("hashchange", navigate);
-window.addEventListener("DOMContentLoaded", () => {
-    if (!location.hash) location.hash = "#/dashboard";
-    wireModal();
-    seedIfEmpty();
-    navigate();
-});
-
-/* ---------------- Seed ---------------- */
-function seedIfEmpty() {
-    const notes = store.get(KEYS.notes, null);
-    if (!notes) {
-        store.set(KEYS.notes, [
-            { id: uid(), title: "Welcome note", body: "This note is saved in LocalStorage. Edit or delete it anytime.", createdAt: nowISO() },
-            { id: uid(), title: "Offline ready", body: "No server needed. Everything runs locally.", createdAt: nowISO() }
-        ]);
-    }
-    const tasks = store.get(KEYS.tasks, null);
-    if (!tasks) {
-        store.set(KEYS.tasks, [
-            { id: uid(), text: "Try adding a new task", done: false, createdAt: nowISO() },
-            { id: uid(), text: "Mark tasks complete", done: true, createdAt: nowISO() }
-        ]);
-    }
-    const inbox = store.get(KEYS.inbox, null);
-    if (!inbox) store.set(KEYS.inbox, []);
-}
-
-/* ---------------- Module 1: Dashboard ---------------- */
-function renderDashboard() {
-    const notes = store.get(KEYS.notes, []);
-    const tasks = store.get(KEYS.tasks, []);
-    const inbox = store.get(KEYS.inbox, []);
-
-    const done = tasks.filter(t => t.done).length;
-    const open = tasks.length - done;
-
-    view.innerHTML = `
-    <h1>Dashboard</h1>
-    <p class="muted">A local, offline website with 5 modules. Data is saved in your browser (LocalStorage).</p>
-
-    <div class="grid" style="margin-top:12px;">
-      <div class="panel col-6">
-        <div class="row">
-          <div class="pill">📝 Notes</div>
-          <div class="spacer"></div>
-          <span class="badge warn">${notes.length} total</span>
-        </div>
-        <hr/>
-        <div class="muted">Latest note</div>
-        <div style="margin-top:8px;">
-          ${notes[0] ? `
-            <div class="item">
-              <div class="item-title">${escapeHtml(notes[0].title)}</div>
-              <div class="item-meta">${fmtDate(notes[0].createdAt)}</div>
-            </div>
-          ` : `<div class="muted">No notes yet.</div>`}
-        </div>
-        <div class="row" style="margin-top:12px;">
-          <a class="btn primary" href="#/notes">Open Notes</a>
-        </div>
-      </div>
-
-      <div class="panel col-6">
-        <div class="row">
-          <div class="pill">✅ Tasks</div>
-          <div class="spacer"></div>
-          <span class="badge good">${done} done</span>
-          <span class="badge warn">${open} open</span>
-        </div>
-        <hr/>
-        <div class="muted">Quick actions</div>
-        <div class="row" style="margin-top:10px;">
-          <button class="btn" id="dashAddTask">+ Add sample task</button>
-          <button class="btn bad" id="dashClearDone">Clear done</button>
-        </div>
-      </div>
-
-      <div class="panel col-12">
-        <div class="row">
-          <div class="pill">📨 Contact Inbox</div>
-          <div class="spacer"></div>
-          <span class="badge warn">${inbox.length} messages</span>
-        </div>
-        <hr/>
-        <div class="muted">Last message</div>
-        <div style="margin-top:8px;">
-          ${inbox[0] ? `
-            <div class="item">
-              <div class="item-title">${escapeHtml(inbox[0].name)} <span class="muted">(${escapeHtml(inbox[0].email)})</span></div>
-              <div class="item-meta">${fmtDate(inbox[0].createdAt)}</div>
-              <div style="margin-top:8px;">${escapeHtml(inbox[0].message).slice(0,160)}${inbox[0].message.length>160?'…':''}</div>
-            </div>
-          ` : `<div class="muted">No messages yet. Try the Contact module.</div>`}
-        </div>
-        <div class="row" style="margin-top:12px;">
-          <a class="btn primary" href="#/contact">Open Contact</a>
-        </div>
-      </div>
-    </div>
-  `;
-
-    $("#dashAddTask").addEventListener("click", () => {
-        const tasks = store.get(KEYS.tasks, []);
-        tasks.unshift({ id: uid(), text: "Sample task created from Dashboard", done: false, createdAt: nowISO() });
-        store.set(KEYS.tasks, tasks);
-        navigate();
-    });
-
-    $("#dashClearDone").addEventListener("click", () => {
-        const tasks = store.get(KEYS.tasks, []);
-        store.set(KEYS.tasks, tasks.filter(t => !t.done));
-        navigate();
-    });
-}
-
-/* ---------------- Module 2: Notes ---------------- */
-function renderNotes() {
-    const notes = store.get(KEYS.notes, []);
-
-    view.innerHTML = `
-    <div class="row">
-      <h1 style="margin:0;">Notes</h1>
-      <div class="spacer"></div>
-      <span class="pill">CRUD • Saved locally</span>
-    </div>
-    <p class="muted">Create, edit, and delete notes. Stored in LocalStorage.</p>
-
+// ===================== AUTH UI =====================
+function renderAuth(){
+    mustAuthUI();
+    $("#authView").innerHTML = `
+    <h1>Sign in</h1>
+    <p class="muted">Multi-user app: each user sees only their own data.</p>
     <div class="grid">
       <div class="panel col-6">
-        <h2>New note</h2>
-        <label class="muted">Title</label>
-        <input id="noteTitle" placeholder="e.g., Shopping list" />
-        <div style="height:10px;"></div>
-        <label class="muted">Body</label>
-        <textarea id="noteBody" placeholder="Write your note..."></textarea>
-        <div class="row" style="margin-top:10px;">
-          <button class="btn primary" id="addNote">Add Note</button>
-          <button class="btn" id="clearNoteForm">Clear</button>
+        <h2>Login</h2>
+        <label class="muted">Email</label>
+        <input id="liEmail" placeholder="you@company.com" />
+        <div style="height:10px"></div>
+        <label class="muted">Password</label>
+        <input id="liPass" type="password" placeholder="••••••••" />
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="loginBtn">Login</button>
         </div>
+        <div class="muted" id="authMsg" style="margin-top:10px"></div>
       </div>
 
       <div class="panel col-6">
-        <div class="row">
-          <h2 style="margin:0;">Your notes</h2>
-          <div class="spacer"></div>
-          <span class="badge warn">${notes.length} total</span>
+        <h2>Create account</h2>
+        <label class="muted">Email</label>
+        <input id="suEmail" placeholder="you@company.com" />
+        <div style="height:10px"></div>
+        <label class="muted">Password</label>
+        <input id="suPass" type="password" placeholder="At least 6 characters" />
+        <div class="row" style="margin-top:10px">
+          <button class="btn good" id="signupBtn">Sign up</button>
         </div>
-
-        <div class="row" style="margin-top:10px;">
-          <input id="noteSearch" placeholder="Search notes..." />
+        <div class="muted" style="margin-top:10px">
+          Note: depending on your Supabase auth settings, you may need email confirmation.
         </div>
-
-        <div class="list" id="notesList" aria-label="Notes list"></div>
       </div>
     </div>
   `;
 
-    const renderList = (filter = "") => {
-        const list = $("#notesList");
-        const q = filter.trim().toLowerCase();
-        const filtered = notes.filter(n =>
-            n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)
+    $("#loginBtn").onclick = async () => {
+        const email = $("#liEmail").value.trim();
+        const password = $("#liPass").value.trim();
+        $("#authMsg").textContent = "Signing in...";
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        $("#authMsg").textContent = error ? error.message : "Signed in.";
+        if (!error) boot();
+    };
+
+    $("#signupBtn").onclick = async () => {
+        const email = $("#suEmail").value.trim();
+        const password = $("#suPass").value.trim();
+        $("#authMsg").textContent = "Creating account...";
+        const { error } = await supabase.auth.signUp({ email, password });
+        $("#authMsg").textContent = error ? error.message : "Account created. You can log in now.";
+    };
+}
+
+async function setWho(){
+    const { data: { user } } = await supabase.auth.getUser();
+    $("#who").textContent = user ? user.email : "";
+    $("#logoutBtn").style.display = user ? "inline-block" : "none";
+}
+
+$("#logoutBtn").onclick = async () => {
+    await supabase.auth.signOut();
+    location.hash = "#/bugs";
+    renderAuth();
+    setWho();
+};
+
+// ===================== DATA ACCESS =====================
+async function uid(){
+    const { data: { user } } = await supabase.auth.getUser();
+    return user?.id;
+}
+
+async function requireUser(){
+    const { data: { user } } = await supabase.auth.getUser();
+    return user;
+}
+
+// ===================== MODULE RENDERERS =====================
+const appView = () => $("#appView");
+
+function shell(title, subtitle){
+    appView().innerHTML = `
+    <div class="row">
+      <h1 style="margin:0">${esc(title)}</h1>
+      <div class="spacer"></div>
+      <span class="muted">${esc(subtitle || "")}</span>
+    </div>
+    <hr/>
+    <div id="content"></div>
+  `;
+    return $("#content");
+}
+
+// ---------- 1) Bug Tracker ----------
+async function renderBugs(){
+    const c = shell("Bug Tracker", "Create, triage, and track bugs");
+    c.innerHTML = `
+    <div class="grid">
+      <div class="panel col-6">
+        <h2>New bug</h2>
+        <label class="muted">Title</label>
+        <input id="bTitle" placeholder="e.g., Login button not clickable" />
+        <div style="height:10px"></div>
+
+        <label class="muted">Description</label>
+        <textarea id="bDesc" placeholder="Steps to reproduce..."></textarea>
+
+        <div class="grid" style="margin-top:10px">
+          <div class="col-6">
+            <label class="muted">Severity</label>
+            <select id="bSev">
+              <option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="muted">Status</label>
+            <select id="bStatus">
+              <option selected>Open</option><option>In Progress</option><option>Blocked</option><option>Done</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="muted">Tags (comma separated)</label>
+            <input id="bTags" placeholder="ui, regression, api" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="bAdd">Add bug</button>
+        </div>
+        <div class="muted" id="bMsg" style="margin-top:10px"></div>
+      </div>
+
+      <div class="panel col-6">
+        <div class="row">
+          <h2 style="margin:0">Bugs</h2>
+          <div class="spacer"></div>
+          <input id="bSearch" placeholder="Search..." style="max-width:260px" />
+        </div>
+        <div class="list" id="bList"></div>
+      </div>
+    </div>
+  `;
+
+    const load = async () => {
+        const q = ($("#bSearch").value || "").trim().toLowerCase();
+        const { data, error } = await supabase
+            .from("bugs")
+            .select("*")
+            .order("created_at", { ascending:false });
+
+        if (error) return $("#bList").innerHTML = `<div class="muted">${esc(error.message)}</div>`;
+        const filtered = (data || []).filter(b =>
+            !q || (b.title?.toLowerCase().includes(q) || b.description?.toLowerCase().includes(q))
         );
 
-        list.innerHTML = filtered.length ? filtered.map(n => `
-      <div class="item" data-id="${n.id}">
+        $("#bList").innerHTML = filtered.length ? filtered.map(b => `
+      <div class="item" data-id="${b.id}">
         <div class="row">
-          <div>
-            <div class="item-title">${escapeHtml(n.title)}</div>
-            <div class="item-meta">${fmtDate(n.createdAt)}</div>
-          </div>
+          <div style="font-weight:900">${esc(b.title)}</div>
           <div class="spacer"></div>
-          <button class="btn" data-action="edit">Edit</button>
-          <button class="btn bad" data-action="delete">Delete</button>
+          <span class="badge ${b.status === "Done" ? "good" : ""}">${esc(b.status)}</span>
+          <span class="badge">${esc(b.severity)}</span>
         </div>
-        <div style="margin-top:10px; white-space:pre-wrap;">${escapeHtml(n.body)}</div>
+        <div class="muted" style="margin-top:6px">${esc((b.tags||[]).join(", "))}</div>
+        <div style="margin-top:8px; white-space:pre-wrap">${esc(b.description || "")}</div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" data-act="edit">Edit</button>
+          <button class="btn bad" data-act="del">Delete</button>
+        </div>
       </div>
-    `).join("") : `<div class="muted">No matching notes.</div>`;
+    `).join("") : `<div class="muted">No bugs yet.</div>`;
     };
 
-    renderList();
+    $("#bSearch").oninput = load;
 
-    $("#noteSearch").addEventListener("input", (e) => renderList(e.target.value));
+    $("#bAdd").onclick = async () => {
+        const user = await requireUser();
+        const title = $("#bTitle").value.trim();
+        if (!title) return alert("Title required.");
 
-    $("#addNote").addEventListener("click", () => {
-        const title = $("#noteTitle").value.trim();
-        const body = $("#noteBody").value.trim();
-        if (!title || !body) {
-            alert("Please enter both title and body.");
-            return;
+        const tags = $("#bTags").value.split(",").map(s=>s.trim()).filter(Boolean);
+        $("#bMsg").textContent = "Saving...";
+        const { error } = await supabase.from("bugs").insert([{
+            user_id: user.id,
+            title,
+            description: $("#bDesc").value.trim(),
+            severity: $("#bSev").value,
+            status: $("#bStatus").value,
+            tags
+        }]);
+        $("#bMsg").textContent = error ? error.message : "Saved ✔";
+        if (!error){
+            $("#bTitle").value = ""; $("#bDesc").value = ""; $("#bTags").value = "";
+            $("#bSev").value = "Medium"; $("#bStatus").value = "Open";
+            load();
         }
-        notes.unshift({ id: uid(), title, body, createdAt: nowISO() });
-        store.set(KEYS.notes, notes);
-        $("#noteTitle").value = "";
-        $("#noteBody").value = "";
-        renderList($("#noteSearch").value);
-    });
+    };
 
-    $("#clearNoteForm").addEventListener("click", () => {
-        $("#noteTitle").value = "";
-        $("#noteBody").value = "";
-    });
-
-    $("#notesList").addEventListener("click", (e) => {
+    $("#bList").onclick = async (e) => {
         const btn = e.target.closest("button");
         if (!btn) return;
         const item = e.target.closest(".item");
         const id = item?.dataset.id;
-        const action = btn.dataset.action;
-        const idx = notes.findIndex(n => n.id === id);
-        if (idx < 0) return;
+        const act = btn.dataset.act;
 
-        if (action === "delete") {
-            if (!confirm("Delete this note?")) return;
-            notes.splice(idx, 1);
-            store.set(KEYS.notes, notes);
-            renderList($("#noteSearch").value);
+        if (act === "del"){
+            if (!confirm("Delete this bug?")) return;
+            await supabase.from("bugs").delete().eq("id", id);
+            load();
         }
-
-        if (action === "edit") {
-            const current = notes[idx];
-            const newTitle = prompt("Edit title:", current.title);
+        if (act === "edit"){
+            const newTitle = prompt("Title:", item.querySelector("div[style*='font-weight']")?.textContent || "");
             if (newTitle === null) return;
-            const newBody = prompt("Edit body:", current.body);
-            if (newBody === null) return;
-            notes[idx] = { ...current, title: newTitle.trim() || current.title, body: newBody.trim() || current.body };
-            store.set(KEYS.notes, notes);
-            renderList($("#noteSearch").value);
+            const newStatus = prompt("Status (Open/In Progress/Blocked/Done):", item.querySelector(".badge")?.textContent || "Open");
+            if (newStatus === null) return;
+            await supabase.from("bugs").update({ title: newTitle.trim() || "Untitled", status: newStatus.trim() || "Open" }).eq("id", id);
+            load();
         }
-    });
-}
-
-/* ---------------- Module 3: Tasks ---------------- */
-function renderTasks() {
-    const tasks = store.get(KEYS.tasks, []);
-    let filter = "all"; // all | open | done
-
-    view.innerHTML = `
-    <div class="row">
-      <h1 style="margin:0;">Tasks</h1>
-      <div class="spacer"></div>
-      <span class="pill">To-do • Filters • Saved locally</span>
-    </div>
-    <p class="muted">Add tasks, mark done, filter, and clear completed.</p>
-
-    <div class="panel">
-      <div class="grid">
-        <div class="col-6">
-          <label class="muted">New task</label>
-          <input id="taskText" placeholder="e.g., Finish homework" />
-        </div>
-        <div class="col-6">
-          <label class="muted">Filter</label>
-          <select id="taskFilter">
-            <option value="all">All</option>
-            <option value="open">Open</option>
-            <option value="done">Done</option>
-          </select>
-        </div>
-        <div class="col-12 row">
-          <button class="btn primary" id="addTask">Add</button>
-          <button class="btn bad" id="clearDone">Clear done</button>
-          <div class="spacer"></div>
-          <span class="badge warn" id="taskCount"></span>
-        </div>
-      </div>
-    </div>
-
-    <div class="list" id="tasksList" style="margin-top:12px;"></div>
-  `;
-
-    const listEl = $("#tasksList");
-    const countEl = $("#taskCount");
-
-    const applyFilter = () => {
-        const shown = tasks.filter(t => {
-            if (filter === "open") return !t.done;
-            if (filter === "done") return t.done;
-            return true;
-        });
-
-        const doneCount = tasks.filter(t => t.done).length;
-        countEl.textContent = `${tasks.length} total • ${doneCount} done`;
-
-        listEl.innerHTML = shown.length ? shown.map(t => `
-      <div class="item" data-id="${t.id}">
-        <div class="row">
-          <div class="item-title">${escapeHtml(t.text)}</div>
-          <div class="spacer"></div>
-          <span class="badge ${t.done ? 'good' : 'warn'}">${t.done ? 'Done' : 'Open'}</span>
-          <button class="btn" data-action="toggle">${t.done ? 'Undo' : 'Done'}</button>
-          <button class="btn bad" data-action="delete">Delete</button>
-        </div>
-        <div class="item-meta">Created: ${fmtDate(t.createdAt)}</div>
-      </div>
-    `).join("") : `<div class="muted">No tasks in this view.</div>`;
     };
 
-    applyFilter();
-
-    $("#taskFilter").addEventListener("change", (e) => {
-        filter = e.target.value;
-        applyFilter();
-    });
-
-    $("#addTask").addEventListener("click", () => {
-        const text = $("#taskText").value.trim();
-        if (!text) return alert("Type a task first.");
-        tasks.unshift({ id: uid(), text, done: false, createdAt: nowISO() });
-        store.set(KEYS.tasks, tasks);
-        $("#taskText").value = "";
-        applyFilter();
-    });
-
-    $("#clearDone").addEventListener("click", () => {
-        store.set(KEYS.tasks, tasks.filter(t => !t.done));
-        renderTasks();
-    });
-
-    listEl.addEventListener("click", (e) => {
-        const btn = e.target.closest("button");
-        if (!btn) return;
-        const item = e.target.closest(".item");
-        const id = item?.dataset.id;
-        const idx = tasks.findIndex(t => t.id === id);
-        if (idx < 0) return;
-
-        const action = btn.dataset.action;
-        if (action === "toggle") {
-            tasks[idx].done = !tasks[idx].done;
-            store.set(KEYS.tasks, tasks);
-            applyFilter();
-        }
-        if (action === "delete") {
-            if (!confirm("Delete this task?")) return;
-            tasks.splice(idx, 1);
-            store.set(KEYS.tasks, tasks);
-            applyFilter();
-        }
-    });
+    load();
 }
 
-/* ---------------- Module 4: Gallery ---------------- */
-function renderGallery() {
-    // Using inline SVG data URLs for fully offline images.
-    const images = [
-        { title: "Nebula", url: svgDataUrl("Nebula", "A calm purple space vibe") },
-        { title: "Mountains", url: svgDataUrl("Mountains", "Sharp peaks, soft sky") },
-        { title: "City", url: svgDataUrl("City", "Night lights and blocks") },
-        { title: "Ocean", url: svgDataUrl("Ocean", "Waves and horizon") },
-        { title: "Desert", url: svgDataUrl("Desert", "Dunes and sun") },
-        { title: "Forest", url: svgDataUrl("Forest", "Layers of green") },
-        { title: "Aurora", url: svgDataUrl("Aurora", "Glowing ribbons") },
-        { title: "Abstract", url: svgDataUrl("Abstract", "Shapes and gradients") }
-    ];
-
-    view.innerHTML = `
-    <div class="row">
-      <h1 style="margin:0;">Gallery</h1>
-      <div class="spacer"></div>
-      <span class="pill">Offline images • Click to view</span>
-    </div>
-    <p class="muted">All images are generated as inline SVG (so they work completely offline).</p>
-
-    <div class="gallery" id="galleryGrid"></div>
-  `;
-
-    const grid = $("#galleryGrid");
-    grid.innerHTML = images.map((img, i) => `
-    <div class="thumb" data-i="${i}">
-      <img src="${img.url}" alt="${escapeAttr(img.title)}"/>
-      <div class="cap">${escapeHtml(img.title)}</div>
-    </div>
-  `).join("");
-
-    grid.addEventListener("click", (e) => {
-        const thumb = e.target.closest(".thumb");
-        if (!thumb) return;
-        const i = Number(thumb.dataset.i);
-        openModal(images[i].url, images[i].title);
-    });
-}
-
-/* ---------------- Module 5: Contact ---------------- */
-function renderContact() {
-    const inbox = store.get(KEYS.inbox, []);
-
-    view.innerHTML = `
-    <div class="row">
-      <h1 style="margin:0;">Contact</h1>
-      <div class="spacer"></div>
-      <span class="pill">Validation • Saved locally</span>
-    </div>
-    <p class="muted">This form does not send emails (offline), but it stores messages in a local inbox.</p>
-
+// ---------- 2) Test Case Manager ----------
+async function renderCases(){
+    const c = shell("Test Case Manager", "Create, update, and manage test cases");
+    c.innerHTML = `
     <div class="grid">
       <div class="panel col-6">
-        <h2>Send a message</h2>
-        <label class="muted">Name</label>
-        <input id="cName" placeholder="Your name" />
-        <div style="height:10px;"></div>
+        <h2>New test case</h2>
+        <label class="muted">Title</label>
+        <input id="tcTitle" placeholder="e.g., User can reset password" />
+        <div style="height:10px"></div>
 
-        <label class="muted">Email</label>
-        <input id="cEmail" placeholder="you@example.com" />
-        <div style="height:10px;"></div>
+        <label class="muted">Preconditions</label>
+        <textarea id="tcPre" placeholder="User exists, email verified..."></textarea>
 
-        <label class="muted">Message</label>
-        <textarea id="cMsg" placeholder="Write something..."></textarea>
+        <label class="muted">Steps</label>
+        <textarea id="tcSteps" placeholder="1) Go to...&#10;2) Click..."></textarea>
 
-        <div class="row" style="margin-top:10px;">
-          <button class="btn primary" id="cSend">Send</button>
-          <button class="btn" id="cClear">Clear</button>
+        <label class="muted">Expected result</label>
+        <textarea id="tcExp" placeholder="User receives reset email..."></textarea>
+
+        <div class="row" style="margin-top:10px">
+          <div style="min-width:180px">
+            <label class="muted">Priority</label>
+            <select id="tcPri">
+              <option>P0</option><option>P1</option><option selected>P2</option><option>P3</option>
+            </select>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn primary" id="tcAdd">Add test case</button>
         </div>
-
-        <div id="cStatus" class="muted" style="margin-top:10px;"></div>
+        <div class="muted" id="tcMsg" style="margin-top:10px"></div>
       </div>
 
       <div class="panel col-6">
         <div class="row">
-          <h2 style="margin:0;">Inbox</h2>
+          <h2 style="margin:0">Test cases</h2>
           <div class="spacer"></div>
-          <span class="badge warn">${inbox.length} saved</span>
+          <input id="tcSearch" placeholder="Search..." style="max-width:260px" />
         </div>
-
-        <div class="row" style="margin-top:10px;">
-          <button class="btn bad" id="inboxClear">Clear inbox</button>
-        </div>
-
-        <div class="list" id="inboxList"></div>
+        <div class="list" id="tcList"></div>
       </div>
     </div>
   `;
 
-    const status = $("#cStatus");
-
-    const renderInbox = () => {
-        const inbox = store.get(KEYS.inbox, []);
-        const list = $("#inboxList");
-        list.innerHTML = inbox.length ? inbox.map(m => `
-      <div class="item">
+    const load = async () => {
+        const q = ($("#tcSearch").value || "").trim().toLowerCase();
+        const { data, error } = await supabase.from("test_cases").select("*").order("created_at", { ascending:false });
+        if (error) return $("#tcList").innerHTML = `<div class="muted">${esc(error.message)}</div>`;
+        const filtered = (data || []).filter(t =>
+            !q || t.title?.toLowerCase().includes(q) || t.steps?.toLowerCase().includes(q)
+        );
+        $("#tcList").innerHTML = filtered.length ? filtered.map(t => `
+      <div class="item" data-id="${t.id}">
         <div class="row">
-          <div class="item-title">${escapeHtml(m.name)} <span class="muted">(${escapeHtml(m.email)})</span></div>
+          <div style="font-weight:900">${esc(t.title)}</div>
           <div class="spacer"></div>
-          <span class="badge warn">${fmtDate(m.createdAt)}</span>
+          <span class="badge">${esc(t.priority)}</span>
         </div>
-        <div style="margin-top:10px; white-space:pre-wrap;">${escapeHtml(m.message)}</div>
+        <div class="muted" style="margin-top:6px">Created: ${esc(new Date(t.created_at).toLocaleString())}</div>
+        <details style="margin-top:8px">
+          <summary class="muted" style="cursor:pointer">View details</summary>
+          <div style="margin-top:8px"><b>Preconditions</b><div style="white-space:pre-wrap">${esc(t.preconditions||"")}</div></div>
+          <div style="margin-top:8px"><b>Steps</b><div style="white-space:pre-wrap">${esc(t.steps||"")}</div></div>
+          <div style="margin-top:8px"><b>Expected</b><div style="white-space:pre-wrap">${esc(t.expected_result||"")}</div></div>
+        </details>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" data-act="edit">Edit</button>
+          <button class="btn bad" data-act="del">Delete</button>
+        </div>
       </div>
-    `).join("") : `<div class="muted">No messages yet.</div>`;
+    `).join("") : `<div class="muted">No test cases yet.</div>`;
     };
 
-    renderInbox();
+    $("#tcSearch").oninput = load;
 
-    $("#cSend").addEventListener("click", () => {
-        const name = $("#cName").value.trim();
-        const email = $("#cEmail").value.trim();
-        const message = $("#cMsg").value.trim();
+    $("#tcAdd").onclick = async () => {
+        const user = await requireUser();
+        const title = $("#tcTitle").value.trim();
+        if (!title) return alert("Title required.");
+        $("#tcMsg").textContent = "Saving...";
+        const { error } = await supabase.from("test_cases").insert([{
+            user_id: user.id,
+            title,
+            preconditions: $("#tcPre").value.trim(),
+            steps: $("#tcSteps").value.trim(),
+            expected_result: $("#tcExp").value.trim(),
+            priority: $("#tcPri").value
+        }]);
+        $("#tcMsg").textContent = error ? error.message : "Saved ✔";
+        if (!error){
+            $("#tcTitle").value = ""; $("#tcPre").value=""; $("#tcSteps").value=""; $("#tcExp").value=""; $("#tcPri").value="P2";
+            load();
+        }
+    };
 
-        const errors = [];
-        if (name.length < 2) errors.push("Name must be at least 2 characters.");
-        if (!isValidEmail(email)) errors.push("Please enter a valid email.");
-        if (message.length < 5) errors.push("Message must be at least 5 characters.");
+    $("#tcList").onclick = async (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const item = e.target.closest(".item");
+        const id = item?.dataset.id;
+        const act = btn.dataset.act;
 
-        if (errors.length) {
-            status.innerHTML = `<span style="color:var(--bad); font-weight:800;">${errors.join(" ")}</span>`;
+        if (act === "del"){
+            if (!confirm("Delete this test case?")) return;
+            await supabase.from("test_cases").delete().eq("id", id);
+            load();
+        }
+        if (act === "edit"){
+            const newTitle = prompt("Title:", item.querySelector("div[style*='font-weight']")?.textContent || "");
+            if (newTitle === null) return;
+            await supabase.from("test_cases").update({ title: newTitle.trim() || "Untitled" }).eq("id", id);
+            load();
+        }
+    };
+
+    load();
+}
+
+// ---------- 3) Test Run Checklist ----------
+async function renderRuns(){
+    const c = shell("Test Run Checklist", "Create runs and track checklist results (Pass/Fail/Blocked)");
+    c.innerHTML = `
+    <div class="grid">
+      <div class="panel col-6">
+        <h2>Create test run</h2>
+        <label class="muted">Run name</label>
+        <input id="trName" placeholder="e.g., Regression v1.8" />
+        <div style="height:10px"></div>
+        <div class="grid">
+          <div class="col-6">
+            <label class="muted">Build</label>
+            <input id="trBuild" placeholder="1.8.0+123" />
+          </div>
+          <div class="col-6">
+            <label class="muted">Environment</label>
+            <input id="trEnv" placeholder="Staging" />
+          </div>
+          <div class="col-12 row" style="margin-top:10px">
+            <button class="btn primary" id="trAdd">Create run</button>
+          </div>
+        </div>
+        <div class="muted" id="trMsg" style="margin-top:10px"></div>
+      </div>
+
+      <div class="panel col-6">
+        <div class="row">
+          <h2 style="margin:0">Runs</h2>
+          <div class="spacer"></div>
+          <button class="btn" id="trRefresh">Refresh</button>
+        </div>
+        <div class="list" id="trList"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:12px">
+      <h2>Selected run checklist</h2>
+      <div class="muted" id="selRunMeta">Select a run to manage its checklist.</div>
+      <div class="row" style="margin-top:10px">
+        <input id="itemLabel" placeholder="Checklist item (e.g., Smoke: Login)" style="flex:1; min-width:260px" />
+        <button class="btn primary" id="itemAdd">Add item</button>
+        <button class="btn bad" id="itemClear">Clear run</button>
+      </div>
+      <div class="list" id="itemList"></div>
+    </div>
+  `;
+
+    let selectedRunId = null;
+
+    const loadRuns = async () => {
+        const { data, error } = await supabase.from("test_runs").select("*").order("created_at", { ascending:false });
+        if (error) return $("#trList").innerHTML = `<div class="muted">${esc(error.message)}</div>`;
+        $("#trList").innerHTML = (data || []).length ? data.map(r => `
+      <div class="item" data-id="${r.id}">
+        <div class="row">
+          <div style="font-weight:900">${esc(r.name)}</div>
+          <div class="spacer"></div>
+          <span class="badge">${esc(r.status)}</span>
+        </div>
+        <div class="muted" style="margin-top:6px">Build: ${esc(r.build||"-")} • Env: ${esc(r.environment||"-")}</div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" data-act="select">Select</button>
+          <button class="btn" data-act="complete">Mark completed</button>
+          <button class="btn bad" data-act="del">Delete</button>
+        </div>
+      </div>
+    `).join("") : `<div class="muted">No runs yet.</div>`;
+    };
+
+    const loadItems = async () => {
+        if (!selectedRunId){
+            $("#itemList").innerHTML = "";
             return;
         }
+        const { data, error } = await supabase
+            .from("test_run_items")
+            .select("*")
+            .eq("test_run_id", selectedRunId)
+            .order("created_at", { ascending:true });
 
-        const inbox = store.get(KEYS.inbox, []);
-        inbox.unshift({ id: uid(), name, email, message, createdAt: nowISO() });
-        store.set(KEYS.inbox, inbox);
+        if (error) return $("#itemList").innerHTML = `<div class="muted">${esc(error.message)}</div>`;
+        $("#itemList").innerHTML = (data || []).length ? data.map(i => `
+      <div class="item" data-id="${i.id}">
+        <div class="row">
+          <div style="font-weight:900">${esc(i.label)}</div>
+          <div class="spacer"></div>
+          <span class="badge ${i.result==="Pass"?"good": i.result==="Fail"?"bad":""}">${esc(i.result)}</span>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <select data-act="setResult" style="max-width:200px">
+            ${["Not Run","Pass","Fail","Blocked"].map(v => `<option ${v===i.result?"selected":""}>${v}</option>`).join("")}
+          </select>
+          <input data-act="notes" placeholder="Notes..." value="${esc(i.notes||"")}" style="flex:1; min-width:220px" />
+          <button class="btn bad" data-act="del">Delete</button>
+        </div>
+      </div>
+    `).join("") : `<div class="muted">No checklist items yet.</div>`;
+    };
 
-        $("#cName").value = "";
-        $("#cEmail").value = "";
-        $("#cMsg").value = "";
-        status.innerHTML = `<span style="color:var(--good); font-weight:800;">Saved locally ✔</span>`;
-        renderInbox();
-    });
+    $("#trAdd").onclick = async () => {
+        const user = await requireUser();
+        const name = $("#trName").value.trim();
+        if (!name) return alert("Run name required.");
+        $("#trMsg").textContent = "Creating...";
+        const { error } = await supabase.from("test_runs").insert([{
+            user_id: user.id,
+            name,
+            build: $("#trBuild").value.trim(),
+            environment: $("#trEnv").value.trim()
+        }]);
+        $("#trMsg").textContent = error ? error.message : "Created ✔";
+        if (!error){
+            $("#trName").value=""; $("#trBuild").value=""; $("#trEnv").value="";
+            loadRuns();
+        }
+    };
 
-    $("#cClear").addEventListener("click", () => {
-        $("#cName").value = "";
-        $("#cEmail").value = "";
-        $("#cMsg").value = "";
-        status.textContent = "";
-    });
+    $("#trRefresh").onclick = loadRuns;
 
-    $("#inboxClear").addEventListener("click", () => {
-        if (!confirm("Clear all inbox messages?")) return;
-        store.set(KEYS.inbox, []);
-        renderContact();
-    });
+    $("#trList").onclick = async (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const item = e.target.closest(".item");
+        const id = item?.dataset.id;
+        const act = btn.dataset.act;
+
+        if (act === "select"){
+            selectedRunId = id;
+            $("#selRunMeta").textContent = `Selected run: ${item.querySelector("div[style*='font-weight']")?.textContent || ""}`;
+            loadItems();
+        }
+        if (act === "complete"){
+            await supabase.from("test_runs").update({ status: "Completed" }).eq("id", id);
+            loadRuns();
+        }
+        if (act === "del"){
+            if (!confirm("Delete this run and its checklist?")) return;
+            await supabase.from("test_runs").delete().eq("id", id);
+            if (selectedRunId === id){ selectedRunId = null; $("#selRunMeta").textContent = "Select a run to manage its checklist."; $("#itemList").innerHTML=""; }
+            loadRuns();
+        }
+    };
+
+    $("#itemAdd").onclick = async () => {
+        if (!selectedRunId) return alert("Select a run first.");
+        const user = await requireUser();
+        const label = $("#itemLabel").value.trim();
+        if (!label) return alert("Checklist label required.");
+        await supabase.from("test_run_items").insert([{ user_id: user.id, test_run_id: selectedRunId, label }]);
+        $("#itemLabel").value = "";
+        loadItems();
+    };
+
+    $("#itemClear").onclick = async () => {
+        if (!selectedRunId) return alert("Select a run first.");
+        if (!confirm("Delete ALL checklist items in this run?")) return;
+        await supabase.from("test_run_items").delete().eq("test_run_id", selectedRunId);
+        loadItems();
+    };
+
+    $("#itemList").onchange = async (e) => {
+        const sel = e.target.closest("select[data-act='setResult']");
+        if (!sel) return;
+        const item = e.target.closest(".item");
+        await supabase.from("test_run_items").update({ result: sel.value }).eq("id", item.dataset.id);
+        loadItems();
+    };
+
+    $("#itemList").oninput = async (e) => {
+        const inp = e.target.closest("input[data-act='notes']");
+        if (!inp) return;
+        const item = e.target.closest(".item");
+        await supabase.from("test_run_items").update({ notes: inp.value }).eq("id", item.dataset.id);
+    };
+
+    $("#itemList").onclick = async (e) => {
+        const btn = e.target.closest("button[data-act='del']");
+        if (!btn) return;
+        const item = e.target.closest(".item");
+        if (!confirm("Delete this checklist item?")) return;
+        await supabase.from("test_run_items").delete().eq("id", item.dataset.id);
+        loadItems();
+    };
+
+    loadRuns();
 }
 
-/* ---------------- Modal ---------------- */
-function wireModal() {
-    const modal = $("#modal");
-    $("#modalClose").addEventListener("click", closeModal);
-    modal.addEventListener("click", (e) => {
-        if (e.target?.dataset?.close === "true") closeModal();
-    });
-    window.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeModal();
-    });
+// ---------- 4) Requirements ↔ Tests Mapper ----------
+async function renderMap(){
+    const c = shell("Requirements ↔ Tests Mapper", "Create requirements and link them to test cases");
+    c.innerHTML = `
+    <div class="grid">
+      <div class="panel col-6">
+        <h2>New requirement</h2>
+        <label class="muted">Requirement key</label>
+        <input id="rqKey" placeholder="REQ-12" />
+        <div style="height:10px"></div>
+        <label class="muted">Title</label>
+        <input id="rqTitle" placeholder="e.g., Password reset must expire in 10 min" />
+        <div style="height:10px"></div>
+        <label class="muted">Description</label>
+        <textarea id="rqDesc"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="rqAdd">Add requirement</button>
+        </div>
+        <div class="muted" id="rqMsg" style="margin-top:10px"></div>
+      </div>
+
+      <div class="panel col-6">
+        <h2>Link requirement → test case</h2>
+        <label class="muted">Requirement</label>
+        <select id="rqSelect"></select>
+        <div style="height:10px"></div>
+        <label class="muted">Test case</label>
+        <select id="tcSelect"></select>
+        <div class="row" style="margin-top:10px">
+          <button class="btn good" id="linkAdd">Create link</button>
+        </div>
+        <div class="muted" id="linkMsg" style="margin-top:10px"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:12px">
+      <div class="row">
+        <h2 style="margin:0">Links</h2>
+        <div class="spacer"></div>
+        <button class="btn" id="linkRefresh">Refresh</button>
+      </div>
+      <div class="list" id="linkList"></div>
+    </div>
+  `;
+
+    const loadDropdowns = async () => {
+        const reqs = await supabase.from("requirements").select("*").order("created_at", {ascending:false});
+        const cases = await supabase.from("test_cases").select("*").order("created_at", {ascending:false});
+
+        if (reqs.error) $("#rqSelect").innerHTML = `<option>${esc(reqs.error.message)}</option>`;
+        else $("#rqSelect").innerHTML = (reqs.data||[]).map(r => `<option value="${r.id}">${esc(r.key)} — ${esc(r.title)}</option>`).join("");
+
+        if (cases.error) $("#tcSelect").innerHTML = `<option>${esc(cases.error.message)}</option>`;
+        else $("#tcSelect").innerHTML = (cases.data||[]).map(t => `<option value="${t.id}">${esc(t.title)} (${esc(t.priority)})</option>`).join("");
+    };
+
+    const loadLinks = async () => {
+        // join via multiple queries (simple + reliable in vanilla JS)
+        const [linksRes, reqsRes, casesRes] = await Promise.all([
+            supabase.from("requirement_test_links").select("*").order("created_at", {ascending:false}),
+            supabase.from("requirements").select("id,key,title"),
+            supabase.from("test_cases").select("id,title,priority")
+        ]);
+
+        if (linksRes.error) return $("#linkList").innerHTML = `<div class="muted">${esc(linksRes.error.message)}</div>`;
+
+        const reqById = new Map((reqsRes.data||[]).map(r => [r.id, r]));
+        const tcById = new Map((casesRes.data||[]).map(t => [t.id, t]));
+
+        const rows = (linksRes.data||[]).map(l => ({
+            ...l,
+            req: reqById.get(l.requirement_id),
+            tc: tcById.get(l.test_case_id)
+        }));
+
+        $("#linkList").innerHTML = rows.length ? rows.map(r => `
+      <div class="item" data-id="${r.id}">
+        <div class="row">
+          <div style="font-weight:900">${esc(r.req?.key || "REQ")} — ${esc(r.req?.title || "")}</div>
+          <div class="spacer"></div>
+          <button class="btn bad" data-act="del">Remove</button>
+        </div>
+        <div class="muted" style="margin-top:6px">Linked test: ${esc(r.tc?.title || "")} (${esc(r.tc?.priority || "")})</div>
+      </div>
+    `).join("") : `<div class="muted">No links yet.</div>`;
+    };
+
+    $("#rqAdd").onclick = async () => {
+        const user = await requireUser();
+        const key = $("#rqKey").value.trim();
+        const title = $("#rqTitle").value.trim();
+        if (!key || !title) return alert("Key and title required.");
+        $("#rqMsg").textContent = "Saving...";
+        const { error } = await supabase.from("requirements").insert([{
+            user_id: user.id, key, title, description: $("#rqDesc").value.trim()
+        }]);
+        $("#rqMsg").textContent = error ? error.message : "Saved ✔";
+        if (!error){
+            $("#rqKey").value=""; $("#rqTitle").value=""; $("#rqDesc").value="";
+            await loadDropdowns();
+            loadLinks();
+        }
+    };
+
+    $("#linkAdd").onclick = async () => {
+        const user = await requireUser();
+        const requirement_id = $("#rqSelect").value;
+        const test_case_id = $("#tcSelect").value;
+        if (!requirement_id || !test_case_id) return alert("Pick both.");
+        $("#linkMsg").textContent = "Linking...";
+        const { error } = await supabase.from("requirement_test_links").insert([{
+            user_id: user.id, requirement_id, test_case_id
+        }]);
+        $("#linkMsg").textContent = error ? error.message : "Linked ✔";
+        if (!error) loadLinks();
+    };
+
+    $("#linkRefresh").onclick = async () => { await loadDropdowns(); loadLinks(); };
+
+    $("#linkList").onclick = async (e) => {
+        const btn = e.target.closest("button[data-act='del']");
+        if (!btn) return;
+        const id = e.target.closest(".item")?.dataset.id;
+        if (!confirm("Remove this link?")) return;
+        await supabase.from("requirement_test_links").delete().eq("id", id);
+        loadLinks();
+    };
+
+    await loadDropdowns();
+    loadLinks();
 }
 
-function openModal(url, caption) {
-    const modal = $("#modal");
-    $("#modalImg").src = url;
-    $("#modalCaption").textContent = caption || "";
-    modal.classList.add("show");
-    modal.setAttribute("aria-hidden", "false");
+// ---------- 5) AI Prompt Lab ----------
+async function renderPrompts(){
+    const c = shell("AI Prompt Lab", "Store prompt templates + variables + outputs (optional API call)");
+    c.innerHTML = `
+    <div class="grid">
+      <div class="panel col-6">
+        <h2>New prompt</h2>
+        <label class="muted">Title</label>
+        <input id="pTitle" placeholder="e.g., Write test cases from requirements" />
+        <div style="height:10px"></div>
+        <label class="muted">Variables (JSON)</label>
+        <textarea id="pVars" placeholder='{"feature":"Login","platform":"Web"}'></textarea>
+        <label class="muted">Prompt template (use {{var}})</label>
+        <textarea id="pBody" placeholder="Create test cases for {{feature}} on {{platform}}..."></textarea>
+
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="pSave">Save</button>
+          <button class="btn" id="pRender">Render preview</button>
+        </div>
+
+        <div class="panel" style="margin-top:10px">
+          <div class="muted">Rendered preview</div>
+          <div id="pPreview" style="margin-top:8px; white-space:pre-wrap"></div>
+        </div>
+
+        <div class="muted" style="margin-top:10px">
+          Optional: You can later connect an LLM API call if you have a key. This demo stores prompts + outputs safely.
+        </div>
+      </div>
+
+      <div class="panel col-6">
+        <div class="row">
+          <h2 style="margin:0">Saved prompts</h2>
+          <div class="spacer"></div>
+          <button class="btn" id="pRefresh">Refresh</button>
+        </div>
+        <div class="list" id="pList"></div>
+      </div>
+    </div>
+  `;
+
+    const renderTemplate = (tpl, vars) => {
+        return String(tpl || "").replace(/\{\{(\w+)\}\}/g, (_, k) => (vars?.[k] ?? `{{${k}}}`));
+    };
+
+    const load = async () => {
+        const { data, error } = await supabase.from("prompts").select("*").order("created_at", {ascending:false});
+        if (error) return $("#pList").innerHTML = `<div class="muted">${esc(error.message)}</div>`;
+        $("#pList").innerHTML = (data||[]).length ? data.map(p => `
+      <div class="item" data-id="${p.id}">
+        <div class="row">
+          <div style="font-weight:900">${esc(p.title)}</div>
+          <div class="spacer"></div>
+          <button class="btn" data-act="use">Use</button>
+          <button class="btn bad" data-act="del">Delete</button>
+        </div>
+        <details style="margin-top:8px">
+          <summary class="muted" style="cursor:pointer">View</summary>
+          <div style="margin-top:8px"><b>Prompt</b><div style="white-space:pre-wrap">${esc(p.prompt)}</div></div>
+          <div style="margin-top:8px"><b>Variables</b><div style="white-space:pre-wrap">${esc(JSON.stringify(p.variables||{}, null, 2))}</div></div>
+          ${p.last_output ? `<div style="margin-top:8px"><b>Last output</b><div style="white-space:pre-wrap">${esc(p.last_output)}</div></div>` : ""}
+        </details>
+      </div>
+    `).join("") : `<div class="muted">No prompts yet.</div>`;
+    };
+
+    $("#pRender").onclick = () => {
+        let vars = {};
+        try { vars = JSON.parse($("#pVars").value || "{}"); }
+        catch { return alert("Variables must be valid JSON."); }
+        $("#pPreview").textContent = renderTemplate($("#pBody").value, vars);
+    };
+
+    $("#pSave").onclick = async () => {
+        const user = await requireUser();
+        const title = $("#pTitle").value.trim();
+        const prompt = $("#pBody").value.trim();
+        if (!title || !prompt) return alert("Title and prompt required.");
+        let variables = {};
+        try { variables = JSON.parse($("#pVars").value || "{}"); }
+        catch { return alert("Variables must be valid JSON."); }
+
+        const { error } = await supabase.from("prompts").insert([{ user_id: user.id, title, prompt, variables }]);
+        if (error) return alert(error.message);
+        $("#pTitle").value=""; $("#pBody").value=""; $("#pVars").value="{}"; $("#pPreview").textContent="";
+        load();
+    };
+
+    $("#pRefresh").onclick = load;
+
+    $("#pList").onclick = async (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const item = e.target.closest(".item");
+        const id = item?.dataset.id;
+        const act = btn.dataset.act;
+
+        if (act === "del"){
+            if (!confirm("Delete this prompt?")) return;
+            await supabase.from("prompts").delete().eq("id", id);
+            load();
+        }
+        if (act === "use"){
+            // pull prompt content from details text safely by re-fetching
+            const { data } = await supabase.from("prompts").select("*").eq("id", id).single();
+            if (!data) return;
+            $("#pTitle").value = data.title || "";
+            $("#pBody").value = data.prompt || "";
+            $("#pVars").value = JSON.stringify(data.variables || {}, null, 2);
+            $("#pPreview").textContent = renderTemplate(data.prompt, data.variables);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+    };
+
+    load();
 }
 
-function closeModal() {
-    const modal = $("#modal");
-    if (!modal.classList.contains("show")) return;
-    modal.classList.remove("show");
-    modal.setAttribute("aria-hidden", "true");
+// ===================== APP BOOT =====================
+async function render(){
+    const r = route();
+    setActive(r);
+
+    const user = await requireUser();
+    if (!user) return renderAuth();
+
+    showAppUI();
+    await setWho();
+
+    if (r === "bugs") return renderBugs();
+    if (r === "cases") return renderCases();
+    if (r === "runs") return renderRuns();
+    if (r === "map") return renderMap();
+    if (r === "prompts") return renderPrompts();
+
+    location.hash = "#/bugs";
 }
 
-/* ---------------- Helpers ---------------- */
-function isValidEmail(email) {
-    // Simple practical validator
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+async function boot(){
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) renderAuth();
+    else {
+        showAppUI();
+        await setWho();
+        await render();
+    }
 }
 
-function escapeHtml(str) {
-    return String(str)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#039;");
-}
-function escapeAttr(str){ return escapeHtml(str).replaceAll('"', "&quot;"); }
-
-function svgDataUrl(title, subtitle) {
-    const t = escapeHtml(title);
-    const s = escapeHtml(subtitle);
-
-    const svg = `
-  <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800">
-    <defs>
-      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="rgba(106,168,255,0.55)"/>
-        <stop offset="55%" stop-color="rgba(61,220,151,0.32)"/>
-        <stop offset="100%" stop-color="rgba(255,106,140,0.35)"/>
-      </linearGradient>
-      <radialGradient id="r" cx="35%" cy="25%" r="75%">
-        <stop offset="0%" stop-color="rgba(255,255,255,0.22)"/>
-        <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
-      </radialGradient>
-    </defs>
-
-    <rect width="100%" height="100%" fill="rgba(18,26,51,1)"/>
-    <rect width="100%" height="100%" fill="url(#g)" opacity="0.95"/>
-    <rect width="100%" height="100%" fill="url(#r)"/>
-
-    <g opacity="0.35">
-      <circle cx="180" cy="140" r="90" fill="rgba(255,255,255,0.20)"/>
-      <circle cx="980" cy="220" r="140" fill="rgba(0,0,0,0.10)"/>
-      <circle cx="720" cy="620" r="180" fill="rgba(255,255,255,0.12)"/>
-      <rect x="80" y="520" width="340" height="180" rx="24" fill="rgba(0,0,0,0.10)"/>
-      <rect x="860" y="520" width="260" height="160" rx="24" fill="rgba(255,255,255,0.10)"/>
-    </g>
-
-    <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial" fill="white">
-      <text x="70" y="110" font-size="68" font-weight="800" opacity="0.92">${t}</text>
-      <text x="72" y="170" font-size="28" font-weight="650" opacity="0.85">${s}</text>
-      <text x="70" y="740" font-size="18" font-weight="700" opacity="0.75">Offline SVG • Local Website Gallery</text>
-    </g>
-  </svg>`.trim();
-
-    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-}
+// Route events
+window.addEventListener("hashchange", render);
+window.addEventListener("DOMContentLoaded", boot);
